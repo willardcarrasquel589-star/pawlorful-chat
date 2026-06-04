@@ -1,0 +1,893 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Pawlorful - AI Smart Assistant & AR Try-On</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    /* AR Scanning Animations */
+    @keyframes scan {
+      0% { top: 0%; opacity: 0; }
+      10% { opacity: 1; }
+      90% { opacity: 1; }
+      100% { top: 100%; opacity: 0; }
+    }
+    .scan-line {
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 3px;
+      background: linear-gradient(90deg, transparent, #00f3ff, #00f3ff, transparent);
+      box-shadow: 0 0 20px rgba(0, 243, 255, 0.8);
+      animation: scan 2s infinite linear;
+      z-index: 20;
+      display: none;
+    }
+
+    /* 轮廓检测动画 */
+    @keyframes contourDraw {
+      to { stroke-dashoffset: 0; }
+    }
+    .contour-line {
+      stroke-dasharray: 800;
+      stroke-dashoffset: 800;
+      animation: contourDraw 3s ease-in-out forwards;
+    }
+
+    @keyframes pulse-ring {
+      0% { transform: scale(0.8); box-shadow: 0 0 0 0 rgba(255, 196, 57, 0.7); }
+      70% { transform: scale(1); box-shadow: 0 0 0 15px rgba(255, 196, 57, 0); }
+      100% { transform: scale(0.8); box-shadow: 0 0 0 0 rgba(255, 196, 57, 0); }
+    }
+    .bone-node {
+      position: absolute;
+      width: 10px;
+      height: 10px;
+      background-color: #00f3ff;
+      border-radius: 50%;
+      border: 2px solid white;
+      animation: pulse-ring 1.5s infinite;
+      z-index: 25;
+      display: none;
+      transition: all 0.3s ease;
+    }
+
+    /* 骨骼连接线 */
+    .bone-line {
+      position: absolute;
+      height: 2px;
+      background: linear-gradient(90deg, #00f3ff, #ffc439);
+      transform-origin: left center;
+      z-index: 24;
+      display: none;
+      opacity: 0.6;
+    }
+
+    /* 3D Wireframe Drawing Animation */
+    @keyframes drawMesh {
+      to { stroke-dashoffset: 0; }
+    }
+    .mesh-path {
+      stroke-dasharray: 1000;
+      stroke-dashoffset: 1000;
+      animation: drawMesh 2s ease-in-out forwards;
+    }
+
+    /* 衣服叠加层 - 全息投影模式 */
+    .hologram-mode {
+      filter: drop-shadow(0 0 20px rgba(0, 243, 255, 0.6)) brightness(1.3) contrast(0.8) saturate(0.5);
+      transform: scale(1.02) translateY(-5px);
+      mix-blend-mode: screen;
+      opacity: 0.8;
+    }
+
+    /* 衣服叠加层 - 真实融合模式 */
+    .real-mode {
+      filter: drop-shadow(0 8px 12px rgba(0, 0, 0, 0.3)) brightness(0.95) contrast(1.1) saturate(0.9);
+      transform: scale(1) translateY(0);
+      mix-blend-mode: multiply;
+      opacity: 0.92;
+    }
+
+    /* 衣服裁剪 - 更贴合宠物轮廓 */
+    .dress-mask {
+      clip-path: polygon(20% 10%, 80% 10%, 95% 35%, 90% 85%, 10% 85%, 5% 35%);
+    }
+
+    /* 衣服阴影层 */
+    .dress-shadow {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(ellipse at center, rgba(0,0,0,0.15) 0%, transparent 70%);
+      mix-blend-mode: multiply;
+      pointer-events: none;
+    }
+
+    /* 光泽效果 */
+    @keyframes shimmer {
+      0% { background-position: -200% 0; }
+      100% { background-position: 200% 0; }
+    }
+    .dress-shimmer {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(120deg, transparent 30%, rgba(255,255,255,0.1) 50%, transparent 70%);
+      background-size: 200% 100%;
+      animation: shimmer 3s ease-in-out infinite;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 1s ease;
+    }
+    .dress-shimmer.active {
+      opacity: 1;
+    }
+
+    /* Message pop-in animation */
+    @keyframes popIn {
+      from { transform: translateY(10px) scale(0.95); opacity: 0; }
+      to { transform: translateY(0) scale(1); opacity: 1; }
+    }
+    .msg-animate {
+      animation: popIn 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    /* Glassmorphism utility */
+    .glass {
+      background: rgba(255, 255, 255, 0.85);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+    }
+
+    .hide-scrollbar::-webkit-scrollbar { display: none; }
+    .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    /* Tech data overlay */
+    .tech-data {
+      font-family: monospace;
+      color: #00f3ff;
+      text-shadow: 0 0 5px #00f3ff;
+    }
+
+    /* 扫描网格效果 */
+    .scan-grid {
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(0, 243, 255, 0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0, 243, 255, 0.03) 1px, transparent 1px);
+      background-size: 40px 40px;
+      z-index: 15;
+      display: none;
+      opacity: 0;
+      transition: opacity 0.5s ease;
+    }
+    .scan-grid.active {
+      opacity: 1;
+    }
+
+    /* 进度环 */
+    @keyframes progress-spin {
+      to { transform: rotate(360deg); }
+    }
+    .progress-ring {
+      animation: progress-spin 2s linear infinite;
+    }
+
+    /* 全屏布局 */
+    html, body {
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+    }
+  </style>
+</head>
+<body class="bg-[#fdfbf9] text-gray-800 font-sans">
+
+  <!-- 主容器：占满整个页面 -->
+  <div class="relative w-full h-full bg-white overflow-hidden flex flex-col">
+
+    <!-- ==========================================
+         SCREEN 1: AI CUSTOMER SERVICE CHAT
+         ========================================== -->
+    <div id="chatScreen" class="absolute inset-0 z-20 bg-[#fdfbf9] flex flex-col transition-transform duration-500 ease-in-out transform translate-x-0">
+
+      <!-- Top App Bar -->
+      <div class="pt-4 pb-3 px-4 md:px-6 bg-white shadow-sm flex items-center justify-between flex-shrink-0 z-10 border-b border-gray-100">
+        <div class="flex items-center gap-3">
+          <div class="relative">
+            <div class="w-9 h-9 rounded-full bg-[#1e1e2d] flex items-center justify-center border border-gray-200 shadow-sm">
+              <i data-lucide="sparkles" class="w-4 h-4 text-[#ffc439]"></i>
+            </div>
+            <div class="absolute bottom-0 right-0 w-2.5 h-2.5 bg-green-500 border-2 border-white rounded-full"></div>
+          </div>
+          <div>
+            <div class="text-sm font-bold text-gray-900 leading-tight">Pawlorful AI Assistant</div>
+            <div id="aiStatusText" class="text-[11px] text-green-600 font-medium">AI Online</div>
+          </div>
+        </div>
+        <!-- Settings Button -->
+        <button onclick="toggleSettings()" class="w-8 h-8 flex items-center justify-center text-gray-400 hover:text-gray-900 transition-colors bg-gray-50 rounded-full">
+          <i data-lucide="settings" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Chat History Area -->
+      <div id="mainChatArea" class="flex-1 overflow-y-auto p-4 md:p-6 flex flex-col gap-4 hide-scrollbar bg-[#fdfbf9]">
+        <!-- Timestamp -->
+        <div class="text-center text-[11px] text-gray-400 font-medium my-2">Today, 10:24 AM</div>
+
+        <div class="flex items-end gap-2.5 max-w-[85%] lg:max-w-[60%] msg-animate">
+          <div class="w-7 h-7 rounded-full bg-[#1e1e2d] flex items-center justify-center flex-shrink-0 shadow-sm mb-1">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5 text-[#ffc439]"></i>
+          </div>
+          <div class="bg-white text-gray-800 text-sm md:text-[15px] leading-relaxed p-3 md:p-4 rounded-2xl rounded-bl-sm shadow-[0_2px_10px_rgba(0,0,0,0.03)] border border-gray-100">
+            <span class="font-bold text-gray-900 text-base md:text-lg block mb-1">Welcome back, Sarah! 👋</span>
+            Our system noted that your Shiba Inu puppy, <span class="text-[#bdaaa0] font-bold">Max</span>, is growing fast. We've just launched the "Vintage French Lace Series" made of breathable cotton, perfect for a Shiba's sensitive skin. Would you like to take a look?
+          </div>
+        </div>
+      </div>
+
+      <!-- Chat Input Area -->
+      <div class="p-3 md:p-4 bg-white border-t border-gray-100 flex flex-col gap-2.5 flex-shrink-0 z-10">
+        <div class="flex gap-2 overflow-x-auto hide-scrollbar pb-1">
+          <button onclick="triggerVirtualTryOn()" class="whitespace-nowrap flex-shrink-0 px-3 py-1.5 bg-[#fdfaf6] border border-[#e4d5cc] text-[#8c7e75] rounded-full text-xs font-bold hover:bg-[#bdaaa0] hover:text-white transition-colors flex items-center gap-1.5 shadow-sm">
+            <i data-lucide="scan-line" class="w-3.5 h-3.5"></i> Virtual Try-on ✨
+          </button>
+          <button onclick="handleQuickReply('Can you show me the size guide?')" class="whitespace-nowrap flex-shrink-0 px-3 py-1.5 bg-gray-50 border border-gray-200 text-gray-600 rounded-full text-xs font-medium hover:bg-gray-100 transition-colors">
+            View Size Guide
+          </button>
+        </div>
+        <div class="flex items-center gap-2 bg-gray-50 rounded-full p-1.5 pr-2 border border-gray-200">
+
+          <!-- IMAGE UPLOAD BUTTON IN CHAT -->
+          <input type="file" id="chatUploadInput" accept="image/*" class="hidden">
+          <button onclick="document.getElementById('chatUploadInput').click()" class="w-8 h-8 flex items-center justify-center text-gray-500 bg-white shadow-sm border border-gray-200 rounded-full hover:bg-gray-100 transition-colors" title="Upload Pet Photo">
+            <i data-lucide="image-plus" class="w-4 h-4"></i>
+          </button>
+
+          <input id="chatInput" type="text" placeholder="Chat with AI Assistant..." class="flex-1 bg-transparent text-sm outline-none px-2 placeholder-gray-400" onkeypress="handleEnter(event)">
+
+          <button onclick="handleSend()" class="w-8 h-8 flex items-center justify-center bg-[#1e1e2d] text-white rounded-full shadow-sm hover:bg-black transition-colors">
+            <i data-lucide="arrow-up" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- SETTINGS MODAL -->
+    <div id="settingsModal" class="absolute inset-0 z-50 bg-black/50 backdrop-blur-sm flex flex-col justify-end md:justify-center md:items-center hidden opacity-0 transition-opacity duration-300">
+      <div class="bg-white rounded-t-3xl md:rounded-2xl w-full md:max-w-[420px] p-6 pb-10 md:pb-6 transform translate-y-full md:translate-y-0 transition-transform duration-300 md:mx-4" id="settingsContent">
+        <div class="flex justify-between items-center mb-6">
+          <h3 class="text-lg font-bold text-gray-900 flex items-center gap-2">
+            <i data-lucide="cpu" class="w-5 h-5 text-[#1e1e2d]"></i> Settings
+          </h3>
+          <button onclick="toggleSettings()" class="text-gray-400 hover:text-gray-700 bg-gray-100 rounded-full p-1.5">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <div class="space-y-4">
+          <div class="bg-green-50 border border-green-200 rounded-xl p-4">
+            <div class="flex items-center gap-2 mb-2">
+              <div class="w-2 h-2 bg-green-500 rounded-full"></div>
+              <span class="text-sm font-bold text-green-800">AI Engine: Online</span>
+            </div>
+            <p class="text-xs text-green-600">Powered by Groq (Llama 3.1) - Free & Fast</p>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-gray-700 uppercase mb-1.5">Mode</label>
+            <select id="aiProvider" class="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-sm text-gray-800 outline-none focus:border-[#bdaaa0]">
+              <option value="online">AI Mode (Online)</option>
+              <option value="offline">Demo Mode (Offline)</option>
+            </select>
+          </div>
+        </div>
+        <button onclick="saveSettings()" class="w-full bg-[#1e1e2d] text-white rounded-xl py-3.5 text-sm font-bold mt-6 shadow-md hover:bg-black transition-colors">
+          Save
+        </button>
+      </div>
+    </div>
+
+    <!-- ==========================================
+         SCREEN 2: AR VIRTUAL TRY-ON INTERFACE (3D SIMULATION ENHANCED)
+         ========================================== -->
+    <div id="arScreen" class="absolute inset-0 z-30 bg-black flex flex-col transition-transform duration-500 ease-in-out transform translate-x-full">
+
+      <!-- Camera Feed / AR Background -->
+      <div class="absolute inset-0 z-0">
+        <video id="cameraFeed" autoplay playsinline class="w-full h-full object-cover hidden"></video>
+        <!-- The Uploaded Pet Image (Default Shiba) -->
+        <img id="fallbackImage" src="./f4f4b0307684fda3762f9307ac844948.jpg" class="w-full h-full object-cover" alt="Pet Full Body" onerror="this.src='https://placehold.co/800x1200?text=Please+Upload+Pet+Photo'">
+        <div class="absolute inset-0 bg-black/10 transition-colors duration-500" id="darkOverlay"></div>
+      </div>
+
+      <!-- 扫描网格 -->
+      <div id="scanGrid" class="scan-grid"></div>
+
+      <!-- Tech Data HUD -->
+      <div id="techHUD" class="absolute top-20 left-4 md:top-24 md:left-6 z-20 tech-data text-[10px] hidden flex flex-col gap-1 opacity-80">
+        <div>> INITIALIZING CV ENGINE... OK</div>
+        <div id="hud1" class="hidden">> BONE_DETECTION: RUNNING</div>
+        <div id="hud2" class="hidden">> GENERATING CLOTH MESH: 3,240 VERTS</div>
+        <div id="hud3" class="hidden">> GRAVITY SIMULATION: ACTIVE (G=9.8)</div>
+        <div id="hud4" class="hidden text-[#ffc439]">> APPLYING FABRIC FUSION ALGORITHM</div>
+      </div>
+
+      <!-- AR Scanning Effects -->
+      <div id="scanLine" class="scan-line"></div>
+
+      <!-- 轮廓检测 SVG -->
+      <svg id="contourSVG" class="absolute z-20 w-full h-full top-0 left-0 opacity-0 transition-opacity duration-500" viewBox="0 0 100 100" preserveAspectRatio="none">
+        <path id="contourPath" d="" fill="none" stroke="#00f3ff" stroke-width="0.5" class="contour-line" opacity="0.8"/>
+      </svg>
+
+      <!-- Bone Nodes (Calibrated specifically for the posture) -->
+      <div class="bone-node" id="node1" style="top: 40%; left: 52%;"></div>
+      <div class="bone-node" id="node2" style="top: 72%; left: 36%;"></div>
+      <div class="bone-node" id="node3" style="top: 75%; left: 58%;"></div>
+      <div class="bone-node" id="node4" style="top: 55%; left: 48%;"></div>
+      <div class="bone-node" id="node5" style="top: 42%; left: 28%;"></div>
+
+      <!-- 骨骼连接线 SVG -->
+      <svg id="boneLines" class="absolute z-24 w-full h-full top-0 left-0 hidden" viewBox="0 0 100 100" preserveAspectRatio="none">
+        <line x1="52" y1="40" x2="48" y2="55" stroke="#00f3ff" stroke-width="0.3" opacity="0.5"/>
+        <line x1="48" y1="55" x2="36" y2="72" stroke="#00f3ff" stroke-width="0.3" opacity="0.5"/>
+        <line x1="48" y1="55" x2="58" y2="75" stroke="#00f3ff" stroke-width="0.3" opacity="0.5"/>
+        <line x1="52" y1="40" x2="28" y2="42" stroke="#00f3ff" stroke-width="0.3" opacity="0.5"/>
+      </svg>
+
+      <!-- 3D Mesh Simulation Overlay (SVG Wireframe) -->
+      <svg id="meshSimulation" class="absolute z-20 w-[55%] top-[35%] left-[22%] opacity-0 transition-opacity duration-500" viewBox="0 0 200 200">
+        <path d="M 100 10 C 140 10 160 40 150 70 C 140 100 110 130 80 130 C 40 130 10 100 10 60 C 10 30 40 10 100 10 Z" fill="rgba(0, 243, 255, 0.03)" stroke="#00f3ff" stroke-width="0.8" class="mesh-path"/>
+        <path d="M 100 10 L 80 130 M 120 10 L 60 130 M 150 40 L 10 60 M 160 70 L 40 130" fill="none" stroke="#00f3ff" stroke-width="0.3" opacity="0.4"/>
+        <path d="M 20 50 Q 80 80 150 50 M 15 80 Q 80 110 140 80 M 30 30 Q 80 60 140 30" fill="none" stroke="#00f3ff" stroke-width="0.3" opacity="0.3"/>
+        <!-- 网格点 -->
+        <circle cx="100" cy="10" r="2" fill="#00f3ff" opacity="0.6"/>
+        <circle cx="150" cy="40" r="2" fill="#00f3ff" opacity="0.6"/>
+        <circle cx="160" cy="70" r="2" fill="#00f3ff" opacity="0.6"/>
+        <circle cx="140" cy="100" r="2" fill="#00f3ff" opacity="0.6"/>
+        <circle cx="80" cy="130" r="2" fill="#00f3ff" opacity="0.6"/>
+        <circle cx="10" cy="60" r="2" fill="#00f3ff" opacity="0.6"/>
+      </svg>
+
+      <!-- Result Overlay (The Dress) -->
+      <div id="dressContainer" class="absolute z-20 w-[58%] top-[35%] left-[18%] pointer-events-none opacity-0 transition-all duration-[1500ms] ease-in-out" style="transform: rotate(-8deg) scale(0.98);">
+        <div class="relative w-full h-full">
+          <img src="./IMG_9748.jpg" class="w-full h-full object-contain dress-mask hologram-mode" id="dressImage" alt="3D Dress Rendering" onerror="this.src='https://placehold.co/400x500/transparent/8c7e75?text=Dress'">
+          <div class="dress-shadow"></div>
+          <div class="dress-shimmer" id="dressShimmer"></div>
+        </div>
+      </div>
+
+      <!-- Top App Bar (AR Mode) -->
+      <div class="absolute top-0 w-full z-40 pt-4 pb-4 px-4 md:px-6 bg-gradient-to-b from-black/80 to-transparent flex justify-between items-center">
+        <button onclick="closeARScreen()" class="px-3 py-2 rounded-full bg-white/20 backdrop-blur-md flex items-center justify-center border border-white/20 text-white hover:bg-white/30 transition-colors shadow-sm gap-1 text-xs font-semibold tracking-wide">
+          <i data-lucide="chevron-left" class="w-4 h-4"></i>
+          Back to Chat
+        </button>
+        <div class="text-center text-white mr-8">
+          <div class="text-[10px] font-bold tracking-widest text-[#00f3ff] uppercase drop-shadow-[0_0_5px_#00f3ff]">AR Rendering</div>
+          <div class="text-sm font-medium">Virtual Try-On</div>
+        </div>
+      </div>
+
+      <!-- Processing Status Toast -->
+      <div id="processingToast" class="absolute top-20 left-1/2 -translate-x-1/2 bg-black/70 backdrop-blur-md px-5 py-2.5 rounded-full text-xs font-bold text-white z-50 hidden flex items-center gap-2 shadow-[0_0_15px_rgba(0,243,255,0.4)] border border-[#00f3ff]/40 whitespace-nowrap transition-all">
+        <i data-lucide="loader" class="w-4 h-4 animate-spin text-[#00f3ff]"></i>
+        <span id="processingText">Extracting skeletal nodes...</span>
+      </div>
+
+      <!-- Bottom Sheet (AR Mode) -->
+      <div class="absolute bottom-0 w-full z-40 pb-6 md:pb-8 pt-4 px-4 flex flex-col gap-3">
+
+        <div id="arChatContainer" class="flex flex-col gap-3 mb-2 w-full"></div>
+
+        <div class="glass rounded-3xl p-4 shadow-xl border border-white/50 flex flex-col gap-4">
+          <!-- Pre-Scan State -->
+          <div id="actionPreScan" class="w-full flex flex-col gap-2.5">
+            <p class="text-xs text-center text-gray-700 font-medium mb-1">Upload a photo of your pet to try on clothes 🐾</p>
+
+            <button onclick="document.getElementById('arUploadInput').click()" class="w-full bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 py-3.5 rounded-2xl text-sm font-semibold tracking-wide transition-all shadow-sm flex justify-center items-center gap-2">
+              <i data-lucide="image-plus" class="w-5 h-5 text-gray-500"></i>
+              Upload Pet Photo
+            </button>
+            <input type="file" id="arUploadInput" accept="image/*" class="hidden">
+
+            <button onclick="startARScan()" class="w-full bg-[#1e1e2d] hover:bg-black text-white py-3.5 rounded-2xl text-sm font-semibold tracking-wide transition-all shadow-md flex justify-center items-center gap-2">
+              <i data-lucide="sparkles" class="w-5 h-5 text-[#ffc439]"></i>
+              AI Virtual Try-On
+            </button>
+          </div>
+
+          <!-- Post-Scan Result State -->
+          <div id="actionPostScan" class="w-full hidden">
+            <div class="flex items-center justify-between mb-4 bg-white/90 p-3 rounded-xl border border-white shadow-sm">
+              <div class="flex items-center gap-3">
+                <img src="./IMG_9748.jpg" class="w-12 h-12 rounded-lg object-cover border border-gray-200" onerror="this.src='https://placehold.co/100x100?text=Dress'">
+                <div>
+                  <div class="text-xs font-bold text-gray-900 line-clamp-1">Elegant French Lace Blouse</div>
+                  <div class="text-[#bdaaa0] text-[10px] font-bold uppercase mt-0.5">Recommended: Size S</div>
+                </div>
+              </div>
+              <div class="text-right">
+                <div class="text-sm font-bold text-gray-900">$70.00</div>
+              </div>
+            </div>
+            <div class="flex gap-2 w-full">
+              <button onclick="resetScan()" class="w-12 h-12 rounded-2xl bg-white border border-gray-200 text-gray-600 flex items-center justify-center hover:bg-gray-50 transition-colors shadow-sm">
+                <i data-lucide="rotate-ccw" class="w-5 h-5"></i>
+              </button>
+              <button class="flex-1 bg-[#ffc439] hover:brightness-95 text-black py-3.5 rounded-2xl text-sm font-bold tracking-wide transition-all shadow-md flex justify-center items-center gap-2">
+                <i data-lucide="shopping-bag" class="w-4 h-4"></i>
+                Add Size S to Cart
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+  </div>
+
+  <script>
+    // Initialize Icons
+    lucide.createIcons();
+
+    const chatScreen = document.getElementById('chatScreen');
+    const mainChatArea = document.getElementById('mainChatArea');
+    const chatInput = document.getElementById('chatInput');
+    const arScreen = document.getElementById('arScreen');
+    const video = document.getElementById('cameraFeed');
+    const scanLine = document.getElementById('scanLine');
+    const nodes = document.querySelectorAll('.bone-node');
+    const dressContainer = document.getElementById('dressContainer');
+    const meshSimulation = document.getElementById('meshSimulation');
+    const actionPreScan = document.getElementById('actionPreScan');
+    const actionPostScan = document.getElementById('actionPostScan');
+    const arChatContainer = document.getElementById('arChatContainer');
+    const processingToast = document.getElementById('processingToast');
+    const processingText = document.getElementById('processingText');
+    const darkOverlay = document.getElementById('darkOverlay');
+    const techHUD = document.getElementById('techHUD');
+    const fallbackImage = document.getElementById('fallbackImage');
+
+    const settingsModal = document.getElementById('settingsModal');
+    const settingsContent = document.getElementById('settingsContent');
+    const aiProviderSelect = document.getElementById('aiProvider');
+    const aiStatusText = document.getElementById('aiStatusText');
+
+    // Cloudflare Worker URL - Key 存在后端，前端看不到
+    const WORKER_URL = 'https://calm-star-c1d0.willardcarrasquel589.workers.dev';
+
+    // --- SYSTEM PROMPT ---
+    const systemPrompt = `You are the Pawlorful AI Assistant, a friendly and professional pet clothing advisor.
+Keep responses concise, warm, strictly in English.
+When chatting, naturally remember the customer's name and their pet's name/breed once they share it, and use these details to personalize your responses.
+If the user asks about virtual try-on, AR, or trying something on, or uploads an image, enthusiastically tell them you are launching the AR camera AND you MUST append this exact tag at the end: [TRIGGER_AR]`;
+
+    let conversationHistory = [
+      { role: "assistant", content: "Hi there! 👋 Welcome to Pawlorful! I'm your AI pet fashion assistant. May I know your name and what lovely pup you have? 🐾" }
+    ];
+
+    // Settings Logic
+    function loadSettings() {
+      const savedMode = localStorage.getItem('pawlorful_mode') || 'online';
+      aiProviderSelect.value = savedMode;
+      updateProviderUI();
+    }
+
+    function saveSettings() {
+      localStorage.setItem('pawlorful_mode', aiProviderSelect.value);
+      updateProviderUI();
+      toggleSettings();
+      const modeText = aiProviderSelect.value === 'online' ? 'AI Mode' : 'Demo Mode';
+      addAIBubbleMsg(`Settings updated! Running in <b>${modeText}</b>.`);
+    }
+
+    function updateProviderUI() {
+      const mode = aiProviderSelect.value;
+      if (mode === 'offline') {
+        aiStatusText.innerText = "Demo Mode";
+        aiStatusText.className = "text-[11px] font-medium text-gray-500";
+      } else {
+        aiStatusText.innerText = "AI Online";
+        aiStatusText.className = "text-[11px] font-medium text-green-600";
+      }
+    }
+
+    function toggleSettings() {
+      if (settingsModal.classList.contains('hidden')) {
+        settingsModal.classList.remove('hidden');
+        setTimeout(() => {
+          settingsModal.classList.remove('opacity-0');
+          settingsContent.classList.remove('translate-y-full');
+        }, 10);
+      } else {
+        settingsModal.classList.add('opacity-0');
+        settingsContent.classList.add('translate-y-full');
+        setTimeout(() => { settingsModal.classList.add('hidden'); }, 300);
+      }
+    }
+
+    loadSettings();
+
+    // AI Fetch Logic - 通过 Worker 代理调用
+    async function fetchAIResponse(userText) {
+      conversationHistory.push({ role: "user", content: userText });
+      const mode = localStorage.getItem('pawlorful_mode') || 'online';
+
+      // 离线模式
+      if (mode === 'offline') {
+        await new Promise(res => setTimeout(res, 800));
+        const lowerText = userText.toLowerCase();
+        let aiResponse = "I'm currently running in Demo Mode. Tap ⚙️ to switch to AI Mode! 🐾";
+
+        if (lowerText.includes('try') || lowerText.includes('ar') || lowerText.includes('试穿') || lowerText.includes('camera') || lowerText.includes('uploaded')) {
+          aiResponse = "Of course, Sarah! I am enthusiastically launching the 3D physics simulation engine for you now so you can see how the Vintage French Lace dress fits your pet. Let's get started! 📸 [TRIGGER_AR]";
+        } else if (lowerText.includes('size') || lowerText.includes('guide')) {
+          aiResponse = "For Max (Shiba Inu puppy), our data suggests he needs a Size S. I highly recommend using the Virtual Try-On for the most accurate simulation!";
+        } else if (lowerText.includes('hello') || lowerText.includes('hi')) {
+          aiResponse = "Hello Sarah! How is Max doing today?";
+        }
+        conversationHistory.push({ role: "assistant", content: aiResponse });
+        return aiResponse;
+      }
+
+      // 在线模式 - 通过 Worker 代理调用 Groq
+      try {
+        const response = await fetch(WORKER_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            messages: [
+              { role: "system", content: systemPrompt },
+              ...conversationHistory
+            ]
+          })
+        });
+
+        if (!response.ok) throw new Error("API Error");
+        const data = await response.json();
+
+        if (data.error) throw new Error(data.error);
+
+        const aiResponse = data.choices[0].message.content;
+        conversationHistory.push({ role: "assistant", content: aiResponse });
+        return aiResponse;
+      } catch (err) {
+        console.error('AI Error:', err);
+        return "Sorry, I'm having trouble connecting. Please try again later. 🐾";
+      }
+    }
+
+    // Chat UI interactions
+    function addUserMsg(text) {
+      const msgDiv = document.createElement('div');
+      msgDiv.className = 'flex items-end justify-end w-full msg-animate mt-2';
+      msgDiv.innerHTML = `<div class="bg-[#1e1e2d] text-white text-sm md:text-[15px] leading-relaxed py-2.5 px-4 rounded-2xl rounded-br-sm shadow-sm max-w-[85%] lg:max-w-[60%]">${text}</div>`;
+      mainChatArea.appendChild(msgDiv);
+      scrollToBottom(mainChatArea);
+    }
+
+    function addAIBubbleMsg(text, delay = 0, callback = null) {
+      setTimeout(() => {
+        const msgDiv = document.createElement('div');
+        msgDiv.className = 'flex items-end gap-2.5 max-w-[85%] lg:max-w-[60%] msg-animate mt-2';
+        const formattedText = text.replace(/\*\*(.*?)\*\*/g, '<b>$1</b>');
+        msgDiv.innerHTML = `
+          <div class="w-7 h-7 rounded-full bg-[#1e1e2d] flex items-center justify-center flex-shrink-0 shadow-sm mb-1">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5 text-[#ffc439]"></i>
+          </div>
+          <div class="bg-white text-gray-800 text-sm md:text-[15px] leading-relaxed p-3 md:p-4 rounded-2xl rounded-bl-sm shadow-[0_2px_10px_rgba(0,0,0,0.03)] border border-gray-100 flex-1">
+            ${formattedText}
+          </div>
+        `;
+        mainChatArea.appendChild(msgDiv);
+        lucide.createIcons();
+        scrollToBottom(mainChatArea);
+        if (callback) callback();
+      }, delay);
+    }
+
+    function showTypingIndicator() {
+      const msgDiv = document.createElement('div');
+      msgDiv.id = 'typingIndicator';
+      msgDiv.className = 'flex items-end gap-2.5 max-w-[85%] lg:max-w-[60%] msg-animate mt-2';
+      msgDiv.innerHTML = `
+        <div class="w-7 h-7 rounded-full bg-[#1e1e2d] flex items-center justify-center flex-shrink-0 shadow-sm mb-1">
+          <i data-lucide="sparkles" class="w-3.5 h-3.5 text-[#ffc439]"></i>
+        </div>
+        <div class="bg-white text-gray-800 text-sm md:text-[15px] leading-relaxed p-3 md:p-4 rounded-2xl rounded-bl-sm border border-gray-100 flex gap-1.5 items-center h-[48px]">
+          <span class="w-1.5 h-1.5 bg-gray-400 rounded-full animate-bounce"></span>
+          <span class="w-1.5 h-1.5 bg-gray-400 rounded-full animate-bounce" style="animation-delay: 0.2s"></span>
+          <span class="w-1.5 h-1.5 bg-gray-400 rounded-full animate-bounce" style="animation-delay: 0.4s"></span>
+        </div>
+      `;
+      mainChatArea.appendChild(msgDiv);
+      scrollToBottom(mainChatArea);
+    }
+
+    function scrollToBottom(element) { setTimeout(() => { element.scrollTop = element.scrollHeight; }, 50); }
+
+    function handleEnter(e) { if (e.key === 'Enter' && chatInput.value.trim() !== '') handleSend(); }
+
+    function handleQuickReply(text) { addUserMsg(text); processAIResponse(text); }
+
+    async function handleSend() {
+      const text = chatInput.value.trim();
+      if (!text) return;
+      addUserMsg(text);
+      chatInput.value = '';
+      processAIResponse(text);
+    }
+
+    async function processAIResponse(userText) {
+      showTypingIndicator();
+      const aiResponse = await fetchAIResponse(userText);
+      const indicator = document.getElementById('typingIndicator');
+      if (indicator) indicator.remove();
+
+      let finalResponse = aiResponse;
+      let shouldTriggerAR = false;
+
+      if (finalResponse.includes('[TRIGGER_AR]')) {
+          shouldTriggerAR = true;
+          finalResponse = finalResponse.replace('[TRIGGER_AR]', '').trim();
+      } else if (userText.toLowerCase().includes('try') || finalResponse.toLowerCase().includes('launching the ar')) {
+          shouldTriggerAR = true;
+      }
+
+      if (shouldTriggerAR) {
+        const htmlResponse = finalResponse + `
+          <div class="mt-3.5">
+            <button onclick="openARScreen()" class="bg-[#1e1e2d] text-white text-xs font-bold px-4 py-2.5 rounded-full flex items-center gap-1.5 shadow-md hover:bg-black w-max transition-all">
+              <i data-lucide="scan-face" class="w-4 h-4 text-[#ffc439]"></i> Launch 3D Engine Now
+            </button>
+          </div>
+        `;
+        addAIBubbleMsg(htmlResponse, 0, () => { setTimeout(() => { openARScreen(); }, 1800); });
+      } else {
+        addAIBubbleMsg(finalResponse, 0);
+      }
+    }
+
+    function triggerVirtualTryOn() {
+      addUserMsg("I'd like to try the Virtual Try-on 📸");
+      processAIResponse("I'd like to try the Virtual Try-on");
+    }
+
+    // --- UPLOAD IMAGE LOGIC ---
+
+    const chatUploadInput = document.getElementById('chatUploadInput');
+    chatUploadInput.addEventListener('change', function(e) {
+      if (e.target.files && e.target.files[0]) {
+        const reader = new FileReader();
+        reader.onload = function(evt) {
+          const imgHtml = `<img src="${evt.target.result}" class="w-48 rounded-lg shadow-sm border border-gray-100 object-cover mt-1">`;
+          addUserMsg("I uploaded a picture for the try-on:" + imgHtml);
+
+          // 存储图片用于虚拟试穿
+          uploadedPetImage = evt.target.result;
+          fallbackImage.src = evt.target.result;
+          fallbackImage.classList.remove('hidden');
+          if (video.srcObject) {
+            video.srcObject.getTracks().forEach(t => t.stop());
+            video.srcObject = null;
+          }
+          video.classList.add('hidden');
+
+          processAIResponse("I uploaded a picture of my pet. Can we try the clothes on this?");
+        }
+        reader.readAsDataURL(e.target.files[0]);
+      }
+    });
+
+    const arUploadInput = document.getElementById('arUploadInput');
+    arUploadInput.addEventListener('change', function(e) {
+      if (e.target.files && e.target.files[0]) {
+        const reader = new FileReader();
+        reader.onload = function(evt) {
+          // 存储图片用于虚拟试穿
+          uploadedPetImage = evt.target.result;
+          fallbackImage.src = evt.target.result;
+          fallbackImage.classList.remove('hidden');
+          if (video.srcObject) {
+            video.srcObject.getTracks().forEach(t => t.stop());
+            video.srcObject = null;
+          }
+          video.classList.add('hidden');
+
+          addArChatMsg(`
+            <span class="font-bold text-green-600 flex items-center gap-1 mb-1">
+              <i data-lucide="check-circle-2" class="w-4 h-4"></i> Photo Uploaded!
+            </span>
+            Ready for virtual try-on! Click <b>Start Try-On</b> to see how the clothes look on your pet. 🐾
+          `);
+        }
+        reader.readAsDataURL(e.target.files[0]);
+      }
+    });
+
+    // --- AR 3D SIMULATION SCREEN LOGIC ---
+
+    function openARScreen() {
+      chatScreen.style.transform = 'translateX(-100%)';
+      arScreen.style.transform = 'translateX(0)';
+    }
+
+    function closeARScreen() {
+      if(!actionPostScan.classList.contains('hidden')) { resetScan(); }
+      arScreen.style.transform = 'translateX(100%)';
+      chatScreen.style.transform = 'translateX(0)';
+    }
+
+    function addArChatMsg(text) {
+      const msgDiv = document.createElement('div');
+      msgDiv.className = 'flex items-end gap-2 w-[95%] md:w-[70%] lg:w-[50%] msg-animate mt-2';
+      msgDiv.innerHTML = `
+        <div class="w-8 h-8 rounded-full bg-[#1e1e2d] border border-white/20 flex items-center justify-center flex-shrink-0 shadow-lg mb-1">
+          <i data-lucide="bot" class="w-4 h-4 text-[#ffc439]"></i>
+        </div>
+        <div class="glass text-gray-800 text-[13px] md:text-sm leading-relaxed p-3.5 rounded-2xl rounded-bl-sm shadow-xl border border-white/50">
+          ${text}
+        </div>
+      `;
+      arChatContainer.appendChild(msgDiv);
+      lucide.createIcons();
+    }
+
+    // 存储上传的宠物图片
+    let uploadedPetImage = null;
+
+    // 获取 DOM 元素
+    const scanGrid = document.getElementById('scanGrid');
+    const contourSVG = document.getElementById('contourSVG');
+    const contourPath = document.getElementById('contourPath');
+    const boneLines = document.getElementById('boneLines');
+    const dressImage = document.getElementById('dressImage');
+    const dressShimmer = document.getElementById('dressShimmer');
+
+    // --- THE CORE VIRTUAL TRY-ON SEQUENCE ---
+    function startARScan() {
+      if (!uploadedPetImage) {
+        addArChatMsg(`
+          <span class="font-bold text-orange-500 flex items-center gap-1 mb-1">
+            <i data-lucide="alert-circle" class="w-4 h-4"></i> No Photo
+          </span>
+          Please upload a pet photo first! 📸
+        `);
+        return;
+      }
+
+      // 隐藏操作按钮，显示处理状态
+      actionPreScan.classList.add('hidden');
+      processingToast.classList.remove('hidden');
+      processingText.innerText = "Initializing CV engine...";
+      scanLine.style.display = 'block';
+      scanGrid.style.display = 'block';
+      scanGrid.classList.add('active');
+      darkOverlay.classList.remove('bg-black/10');
+      darkOverlay.classList.add('bg-black/40');
+
+      // 阶段1：轮廓检测 (0.8s)
+      setTimeout(() => {
+        processingText.innerText = "Detecting pet contour...";
+        contourSVG.classList.remove('opacity-0');
+        contourSVG.classList.add('opacity-100');
+        // 模拟宠物轮廓路径
+        contourPath.setAttribute('d', 'M 20 15 Q 30 5 50 8 Q 70 5 80 15 Q 95 25 90 45 Q 88 55 82 65 Q 78 75 75 85 Q 70 92 60 95 Q 50 97 40 95 Q 30 92 25 85 Q 22 75 18 65 Q 12 55 10 45 Q 5 25 20 15 Z');
+      }, 800);
+
+      // 阶段2：骨骼节点检测 (1.8s)
+      setTimeout(() => {
+        processingText.innerText = "Extracting skeletal nodes...";
+        nodes.forEach((node, i) => {
+          setTimeout(() => {
+            node.style.display = 'block';
+            node.style.transform = 'scale(1.5)';
+            setTimeout(() => { node.style.transform = 'scale(1)'; }, 200);
+          }, i * 150);
+        });
+        document.getElementById('hud1').classList.remove('hidden');
+        // 显示骨骼连接线
+        setTimeout(() => {
+          boneLines.classList.remove('hidden');
+        }, 600);
+      }, 1800);
+
+      // 阶段3：3D网格生成 (3.2s)
+      setTimeout(() => {
+        processingText.innerText = "Generating 3D cloth mesh...";
+        meshSimulation.classList.remove('opacity-0');
+        const paths = document.querySelectorAll('.mesh-path');
+        paths.forEach(p => { p.style.animation = 'none'; p.offsetHeight; p.style.animation = null; });
+        document.getElementById('hud2').classList.remove('hidden');
+      }, 3200);
+
+      // 阶段4：全息投影 (4.5s)
+      setTimeout(() => {
+        processingText.innerText = "Projecting holographic preview...";
+        dressContainer.classList.remove('opacity-0');
+        dressContainer.classList.add('opacity-100');
+        dressImage.classList.add('hologram-mode');
+        document.getElementById('hud3').classList.remove('hidden');
+      }, 4500);
+
+      // 阶段5：布料物理模拟 (5.5s)
+      setTimeout(() => {
+        processingText.innerText = "Simulating fabric physics...";
+        document.getElementById('hud4').classList.remove('hidden');
+      }, 5500);
+
+      // 阶段6：融合完成 (7s)
+      setTimeout(() => {
+        // 隐藏扫描效果
+        scanLine.style.display = 'none';
+        scanGrid.classList.remove('active');
+        setTimeout(() => { scanGrid.style.display = 'none'; }, 500);
+        contourSVG.classList.add('opacity-0');
+        nodes.forEach(node => node.style.display = 'none');
+        boneLines.classList.add('hidden');
+        meshSimulation.classList.add('opacity-0');
+        techHUD.classList.add('hidden');
+
+        // 衣服从全息过渡到真实
+        dressImage.classList.remove('hologram-mode');
+        dressImage.classList.add('real-mode');
+        dressContainer.style.transform = 'rotate(-5deg) scale(1)';
+        dressShimmer.classList.add('active');
+
+        // 恢复背景亮度
+        darkOverlay.classList.remove('bg-black/70');
+        darkOverlay.classList.add('bg-black/10');
+
+        // 显示结果
+        processingToast.classList.add('hidden');
+        actionPostScan.classList.remove('hidden');
+
+        addArChatMsg(`
+          <span class="font-bold text-green-600 flex items-center gap-1 mb-1">
+            <i data-lucide="check-circle-2" class="w-4 h-4"></i> Try-On Complete!
+          </span>
+          Here's how the <b>Elegant French Lace Blouse</b> looks on your pet! 🐾<br><br>
+          👉 We recommend <span class="text-white bg-[#1e1e2d] px-1.5 py-0.5 rounded font-bold">Size S</span>.<br>
+          <span class="text-xs text-gray-500 mt-1 block">Based on body contour analysis and fabric drape simulation.</span>
+        `);
+
+      }, 7000);
+    }
+
+    function resetScan() {
+      dressContainer.classList.add('opacity-0');
+      dressContainer.classList.remove('opacity-100');
+      dressContainer.style.transform = 'rotate(-8deg) scale(0.98)';
+      dressImage.classList.remove('real-mode', 'hologram-mode');
+      dressShimmer.classList.remove('active');
+      actionPostScan.classList.add('hidden');
+      actionPreScan.classList.remove('hidden');
+      darkOverlay.classList.remove('bg-black/10', 'bg-black/70');
+      darkOverlay.classList.add('bg-black/10');
+
+      // 重置扫描效果
+      scanGrid.classList.remove('active');
+      scanGrid.style.display = 'none';
+      contourSVG.classList.add('opacity-0');
+      boneLines.classList.add('hidden');
+
+      techHUD.classList.add('hidden');
+      document.getElementById('hud1').classList.add('hidden');
+      document.getElementById('hud2').classList.add('hidden');
+      document.getElementById('hud3').classList.add('hidden');
+      document.getElementById('hud4').classList.add('hidden');
+
+      arChatContainer.innerHTML = '';
+    }
+
+  </script>
+</body>
+</html>
